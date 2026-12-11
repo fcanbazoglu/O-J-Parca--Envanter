@@ -309,12 +309,27 @@ function ask(title, text, okText = 'Onayla', danger = false) {
 
 /* ================= sunucu ================= */
 async function call(action, data = {}) {
-  const r = await fetch(cfg.url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'},
-    body: JSON.stringify(Object.assign({}, data, {action, pin: cfg.pin, user: cfg.user}))});
-  if (!r.ok) throw Object.assign(new Error('Sunucu yanıtı: ' + r.status), {net: true});
-  const j = await r.json();
+  let r;
+  try {
+    r = await fetch(cfg.url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, redirect: 'follow',
+      body: JSON.stringify(Object.assign({}, data, {action, pin: cfg.pin, user: cfg.user}))});
+  } catch (e) { throw Object.assign(new Error('bağlantı kurulamadı (' + (e.message || e.name) + ')'), {net: true}); }
+  if (!r.ok) throw Object.assign(new Error('sunucu HTTP ' + r.status + ' döndürdü'), {net: true});
+  const txt = await r.text();
+  let j;
+  try { j = JSON.parse(txt); } catch (e) {
+    const snippet = txt.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
+    throw Object.assign(new Error('beklenmeyen yanıt: "' + snippet + '"'), {net: true});
+  }
   if (!j.ok) throw Object.assign(new Error(j.err || 'Hata'), {server: true, code: j.code});
   return j;
+}
+// Yapıştırılan adresi temizler: görünmez karakterler, boşluklar, /u/0/ hesap eki, /exec sonrası fazlalık
+function cleanUrl(u) {
+  u = [...String(u || '')].filter(c => { const n = c.charCodeAt(0); return !(n <= 32 || (n >= 0x200B && n <= 0x200F) || (n >= 0x2028 && n <= 0x202E) || n === 0x2060 || n === 0xFEFF || n === 0xA0); }).join('');
+  u = u.replace(/\/macros\/u\/\d+\/s\//, '/macros/s/');
+  const m = u.match(/^https:\/\/script\.google\.com\/(?:a\/[^/]+\/)?macros\/s\/[A-Za-z0-9_-]+\/exec/);
+  return m ? m[0] : u;
 }
 
 /* yerel uygulama: demo modunda gerçek işlem, canlı modda iyimser güncelleme */
@@ -811,17 +826,25 @@ addEventListener('afterprint', () => { $('#printArea').innerHTML = ''; });
 function fillCfg() { $('#cUrl').value = cfg.url; $('#cPin').value = cfg.pin; $('#cUser').value = cfg.user; $('#cDepo').value = cfg.depo; }
 $('#cfgForm').onsubmit = async e => {
   e.preventDefault();
-  const wasDemo = demo(), url = $('#cUrl').value.trim();
-  if (url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) return toast('URL https://script.google.com/... ile başlamalı', 'err');
+  const wasDemo = demo(), url = cleanUrl($('#cUrl').value);
+  $('#cUrl').value = url;
+  if (url && !/^https:\/\/script\.google\.com\/.*\/exec$/.test(url)) return toast('URL https://script.google.com/macros/s/… ile başlamalı ve /exec ile bitmeli', 'err');
   Object.assign(cfg, {url, pin: $('#cPin').value.trim(), user: $('#cUser').value.trim(), depo: $('#cDepo').value});
   store.set('pe_cfg', cfg);
   if (wasDemo !== demo()) { parts = store.get(demo() ? 'pe_demo' : 'pe_parts', []); sess = null; saveSess(); cur = null; }
   toast('Kaydedildi', 'ok'); await loadParts(true); toast(`${demo() ? 'Demo' : 'Canlı'} mod · ${parts.length} kalem`, 'ok');
 };
 $('#testBtn').onclick = async () => {
-  const url = $('#cUrl').value.trim(); if (!url) return toast('Önce URL girin', 'err');
+  const url = cleanUrl($('#cUrl').value); if (!url) return toast('Önce URL girin', 'err');
+  $('#cUrl').value = url;
+  if (!/\/exec$/.test(url)) return toast('URL /exec ile bitmeli. Apps Script\'te Dağıt → Dağıtımları yönet ekranındaki Web uygulaması URL\'sini kopyalayın.', 'err');
   const old = {url: cfg.url, pin: cfg.pin}; cfg.url = url; cfg.pin = $('#cPin').value.trim();
-  try { const r = await call('ping'); toast(r.msg + ' ✓', 'ok'); } catch (e2) { toast(e2.server ? e2.message : 'Ulaşılamadı: URL\'yi ve dağıtım erişimini (Herkes) kontrol edin', 'err'); }
+  try { const r = await call('ping'); toast(r.msg + ' ✓', 'ok'); }
+  catch (e2) {
+    const msg = e2.server ? e2.message : 'Ulaşılamadı: ' + e2.message;
+    toast(msg, 'err');
+    $('#dataInfo').textContent = 'Son bağlantı testi: ' + msg + ' · Denenen adres: ' + url.slice(0, 60) + '…';
+  }
   Object.assign(cfg, old);
 };
 $('#reloadBtn').onclick = () => loadParts(false);
