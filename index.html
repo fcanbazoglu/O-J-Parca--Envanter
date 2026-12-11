@@ -7,6 +7,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Parça Envanter</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Parça Envanter">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -135,6 +139,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <body>
 <header class="top"><div class="wrap">
  <h1>Parça <b>Envanter</b></h1>
+ <button class="btn sm pri" id="installBtn" hidden style="min-height:34px">Yükle</button>
  <span class="chip" id="status"><i></i><span>Yükleniyor</span></span>
 </div></header>
 
@@ -838,6 +843,20 @@ function renderView() { ({okut: renderOkut, sayim: renderSayim, liste: renderLis
 function renderAll() {
   $('#partList').innerHTML = parts.slice(0, 400).map(p => `<option value="${esc(p.kod)}">${esc(p.tanim)} · ${esc(p.depo)}</option>`).join('');
   renderView();
+}
+
+/* ================= telefona yükleme ================= */
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; });
+$('#installBtn').onclick = async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  try { await installEvt.userChoice; } catch (e) {}
+  installEvt = null; $('#installBtn').hidden = true;
+};
+addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('Uygulama ana ekrana eklendi', 'ok'); });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
 go('okut'); setStatus(); loadParts(true);
