@@ -544,7 +544,7 @@ function handleCode(text, fromCam) {
   if (!hits.length) { buzz(true); return notFound(code); }
   buzz();
   if (hits.length > 1) {
-    const def = hits.find(h => h.depo === cfg.depo) || hits[0];
+    const def = hits.find(h => h.depo === cfg.depo && h.stok > 0) || hits.find(h => h.stok > 0) || hits.find(h => h.depo === cfg.depo) || hits[0];
     return openPart(key(def), hits);
   }
   openPart(key(hits[0]));
@@ -606,6 +606,7 @@ function renderOkut() {
   } else {
     const val = p.stok * p.maliyet;
     box.innerHTML = `<div class="card pcard">${partHead(p)}
+      ${p.stok > 0 ? '' : '<p style="margin:0 0 10px"><span class="tag warn">Stokta yok · portal raporunda bu depoda görünmüyor</span></p>'}
       <div class="pgrid"><div><div class="hint">${demo() ? 'Stok (demo)' : 'Portal stoğu'}</div><div class="big">${fN(p.stok, 2)}<small>${esc(p.birim)}</small></div></div>
        <dl class="meta"><div><dt>Raf</dt><dd>${p.raf ? esc(p.raf) : '<span class="tag warn">Atanmadı</span>'}</dd></div><div><dt>Depo</dt><dd>${esc(p.depo)}</dd></div>
         <div><dt>Son giriş</dt><dd>${esc(p.sonGiris || '—')}</dd></div><div><dt>Son çıkış</dt><dd>${esc(p.sonCikis || '—')}</dd></div></dl></div>
@@ -636,7 +637,9 @@ function shelfForm(p) {
 function scopeParts() {
   if (!sess) return [];
   const k = sess.kapsam || 'all';
-  return parts.filter(p => k === 'all' ? true : k.startsWith('depo:') ? p.depo === k.slice(5) : k.startsWith('raf:') ? (p.raf || '').startsWith(k.slice(4)) : true);
+  // stoğu biten parçalar sayılacaklar listesine girmez; yine de okutulup sayıldıysa farkıyla görünür
+  return parts.filter(p => p.stok > 0 || sess.counts[key(p)])
+    .filter(p => k === 'all' ? true : k.startsWith('depo:') ? p.depo === k.slice(5) : k.startsWith('raf:') ? (p.raf || '').startsWith(k.slice(4)) : true);
 }
 let sTab = 'fark';
 function renderSayim() {
@@ -645,7 +648,7 @@ function renderSayim() {
     const raflar = [...new Set(shelves.map(s => s.raf.split('-')[0]).filter(Boolean))];
     body.innerHTML = `<div class="card stack-v"><h2 style="font-size:30px">Stok sayımı</h2>
       <p style="margin:0">Parçaları okutup saydığınız adedi girin. Portal stoğuyla farklar anında listelenir; fark raporunu indirip portalda düzeltirsiniz.</p>
-      <label class="f"><span>Kapsam</span><select id="sKap"><option value="all">Tüm depo (${parts.length} kalem)</option>
+      <label class="f"><span>Kapsam</span><select id="sKap"><option value="all">Tüm depo (${parts.filter(p => p.stok > 0).length} kalem)</option>
        ${['Stok', 'Servis'].map(d => `<option value="depo:${d}">Sadece ${d} deposu</option>`).join('')}
        ${raflar.map(r => `<option value="raf:${esc(r)}">Raf bölgesi ${esc(r)}</option>`).join('')}</select></label>
       <button class="btn pri" id="sStart">Yeni sayım başlat</button></div>
@@ -729,8 +732,12 @@ async function finishCount() {
 }
 
 /* ================= LİSTE ================= */
-const FLT = [['all', 'Tümü'], ['noraf', 'Rafı boş'], ['nokat', 'Kategorisiz'], ['nocik', 'Hiç çıkış yok'], ['zero', 'Stok 0'], ['Stok', 'Stok deposu'], ['Servis', 'Servis deposu']];
-const fltFn = {all: () => true, noraf: p => !p.raf, nokat: p => !p.kategori, nocik: p => !p.sonCikis, zero: p => !p.stok, Stok: p => p.depo === 'Stok', Servis: p => p.depo === 'Servis'};
+// Portal raporu stoğu bitenleri göstermez; senkron onları silmez, 0'a çeker (raf bilgisi korunsun diye).
+// Bu yüzden "Stoğu biten" dışındaki bütün filtreler yalnızca stokta olan parçaları gösterir.
+const FLT = [['all', 'Stokta'], ['noraf', 'Rafı boş'], ['nokat', 'Kategorisiz'], ['nocik', 'Hiç çıkış yok'], ['Stok', 'Stok deposu'], ['Servis', 'Servis deposu'], ['zero', 'Stoğu biten']];
+const inStock = p => p.stok > 0;
+const fltFn = {all: inStock, noraf: p => inStock(p) && !p.raf, nokat: p => inStock(p) && !p.kategori, nocik: p => inStock(p) && !p.sonCikis,
+  Stok: p => inStock(p) && p.depo === 'Stok', Servis: p => inStock(p) && p.depo === 'Servis', zero: p => !inStock(p)};
 let lf = 'all', lblF = 'all';
 function chipBar(el, cur, set) {
   el.innerHTML = FLT.map(([k, t]) => `<button data-f="${k}" aria-pressed="${k === cur}">${t} · ${parts.filter(fltFn[k]).length}</button>`).join('');
